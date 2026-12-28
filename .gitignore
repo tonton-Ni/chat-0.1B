@@ -1,0 +1,13 @@
+# Data & model artifacts
+data/*.bin
+data/*.jsonl
+!data/probes.json
+checkpoints/
+*.pt
+tokenizer.json
+
+# Logs & caches
+*.log
+__pycache__/
+*.pyc
+.DS_Store
