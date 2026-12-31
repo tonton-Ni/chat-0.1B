@@ -33,7 +33,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--prompts", default="data/chat_prompts_hq.jsonl")
     parser.add_argument("--out", default="data/sft_dunto_distill.jsonl")
-    parser.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
+    parser.add_argument("--model", default="Qwen/Qwen2.5-3B-Instruct")
     parser.add_argument("--max-items", type=int, default=15000)
     args = parser.parse_args()
 
@@ -87,6 +87,7 @@ def main() -> None:
                     temperature=0.8,
                     top_p=0.9,
                     do_sample=True,
+                    eos_token_id=int(tok.eos_token_id),
                 )
             if HAS_XLA:
                 xm.mark_step()
