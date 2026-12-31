@@ -49,12 +49,35 @@ try_start_or_create() {
   return $?
 }
 
+wait_until_ready() {
+  local name="$1" zone="$2"
+  local attempt s
+  for attempt in $(seq 1 40); do
+    s=$(get_state "$name" "$zone")
+    if [ "$s" = "READY" ]; then
+      log "[STATE] $name @ $zone 已就绪 (READY)"
+      return 0
+    fi
+    if [ "$s" = "PREEMPTED" ] || [ "$s" = "STOPPED" ] || [ "$s" = "MISSING" ] || [ "$s" = "TERMINATED" ]; then
+      log "[STATE] $name @ $zone 在等待就绪期间异常退出 (state=$s)"
+      return 1
+    fi
+    log "[STATE] 等待 $name @ $zone 就绪中 (state=$s, ${attempt}/40) ..."
+    sleep 15
+  done
+  log "[STATE] 警告: $name @ $zone 超过 10 分钟仍未 READY (last=$s)"
+  return 1
+}
+
 bootstrap_tpu() {
   local name="$1" zone="$2"
-  log "[BOOTSTRAP] 等待 $name @ $zone SSH 就绪并自动续训 ..."
+  if ! wait_until_ready "$name" "$zone"; then
+    return 1
+  fi
+  log "[BOOTSTRAP] $name @ $zone 已 READY，开始注入密钥并引导续训 ..."
   local i
   for i in 1 2 3 4 5 6; do
-    sleep 20
+    sleep 15
     if [ -f "$HOME/.hf_env" ]; then
       gcloud compute tpus tpu-vm scp "$HOME/.hf_env" "$name:~/.hf_env" \
         --project="$PROJECT" --zone="$zone" --quiet >> "$LOG_FILE" 2>&1 || true
@@ -65,7 +88,7 @@ bootstrap_tpu() {
       log "[BOOTSTRAP] 成功在 $name @ $zone 拉起自动续训！"
       return 0
     fi
-    log "[BOOTSTRAP] 第 $i 次 SSH 引导未就绪，20s 后重试 ..."
+    log "[BOOTSTRAP] 第 $i/6 次 SSH 引导未就绪，15s 后重试 ..."
   done
   log "[BOOTSTRAP] 警告: 6 次尝试后未能自动 SSH 引导 $name @ $zone"
   return 1
@@ -76,6 +99,9 @@ is_alive() {
   [ "$s" = "READY" ] || [ "$s" = "CREATING" ] || [ "$s" = "REPAIRING" ] || [ "$s" = "STARTING" ]
 }
 
+LAST_P_STATE=""
+LAST_B_STATE=""
+
 check_once() {
   local p_state b_state
   p_state=$(get_state "$PRIMARY_NAME" "$PRIMARY_ZONE")
@@ -83,12 +109,26 @@ check_once() {
 
   if is_alive "$p_state"; then
     log "[OK] 主区在线: $PRIMARY_NAME @ $PRIMARY_ZONE ($p_state)，不双开"
+    if [ "$p_state" = "READY" ] && [ -n "$LAST_P_STATE" ] && [ "$LAST_P_STATE" != "READY" ]; then
+      log "[TRANSITION] 主区状态切换 $LAST_P_STATE -> READY，触发幂等引导 ..."
+      bootstrap_tpu "$PRIMARY_NAME" "$PRIMARY_ZONE"
+    fi
+    LAST_P_STATE="$p_state"
+    LAST_B_STATE="$b_state"
     return 0
   fi
   if is_alive "$b_state"; then
     log "[OK] 备区在线: $BACKUP_NAME @ $BACKUP_ZONE ($b_state)，不双开"
+    if [ "$b_state" = "READY" ] && [ -n "$LAST_B_STATE" ] && [ "$LAST_B_STATE" != "READY" ]; then
+      log "[TRANSITION] 备区状态切换 $LAST_B_STATE -> READY，触发幂等引导 ..."
+      bootstrap_tpu "$BACKUP_NAME" "$BACKUP_ZONE"
+    fi
+    LAST_P_STATE="$p_state"
+    LAST_B_STATE="$b_state"
     return 0
   fi
+  LAST_P_STATE="$p_state"
+  LAST_B_STATE="$b_state"
 
   local hour
   hour=$(date -u +%H)
