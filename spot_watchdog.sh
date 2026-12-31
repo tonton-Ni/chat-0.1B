@@ -8,6 +8,9 @@
 
 set -u
 
+# Optional external config file for open-source / multi-project reuse (never committed to git)
+[ -f "$HOME/autopilot.env" ] && source "$HOME/autopilot.env"
+
 PROJECT="${PROJECT:-tonton-518511}"
 PRIMARY_NAME="${PRIMARY_NAME:-dundun-spot-v5e1-europewest4b}"
 PRIMARY_ZONE="${PRIMARY_ZONE:-europe-west4-b}"
@@ -17,7 +20,7 @@ ACCEL_TYPE="${ACCEL_TYPE:-v5litepod-1}"
 RUNTIME_VER="${RUNTIME_VER:-v2-alpha-tpuv5-lite}"
 CHECK_INTERVAL="${CHECK_INTERVAL:-60}"
 LOG_FILE="${LOG_FILE:-$HOME/spot_watchdog.log}"
-STARTUP_URL="https://raw.githubusercontent.com/tonton-Ni/chat-0.1B/main/startup_tpu.sh"
+STARTUP_URL="${STARTUP_URL:-https://raw.githubusercontent.com/tonton-Ni/chat-0.1B/main/startup_tpu.sh}"
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
