@@ -39,7 +39,10 @@ def main() -> None:
         probes = json.load(f)
 
     for i, item in enumerate(probes, 1):
-        hist = [sys_id] + tok.encode(SFTConfig.system_prompt).ids + [e_id]
+        if SFTConfig.system_prompt:
+            hist = [sys_id] + tok.encode(SFTConfig.system_prompt).ids + [e_id]
+        else:
+            hist = []
         print(f"\n--- [{i}] {item['category']} ---")
         for turn in item["turns"]:
             hist.extend([u_id] + tok.encode(turn).ids + [e_id, a_id])

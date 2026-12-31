@@ -100,7 +100,7 @@ class SFTConfig:
     log_interval: int = 10
     save_interval: int = 500
     seed: int = 42
-    system_prompt: str = "你是一个说话自然、有情绪价值、爱接梗但不油腻的中文闲聊朋友。"
+    system_prompt: str = ""  # 不使用 system prompt，直接将墩桶（dunto）人设内化进 SFT 对话数据
 
 
 @dataclass

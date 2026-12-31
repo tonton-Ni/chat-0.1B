@@ -44,8 +44,12 @@ class SFTDataset(Dataset):
                 msgs = obj.get("messages") or obj.get("conversations") or []
                 if not msgs:
                     continue
-                ids: List[int] = [sys_id] + tok.encode(system_prompt).ids + [end_id]
-                labels: List[int] = [-100] * len(ids)
+                if system_prompt:
+                    ids: List[int] = [sys_id] + tok.encode(system_prompt).ids + [end_id]
+                    labels: List[int] = [-100] * len(ids)
+                else:
+                    ids = []
+                    labels = []
 
                 for m in msgs:
                     role = m.get("role") or m.get("from") or ""
