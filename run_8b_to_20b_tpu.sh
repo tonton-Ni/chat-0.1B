@@ -64,12 +64,13 @@ python3 -u train_pretrain_tpu.py \
   --out-dir checkpoints/pretrain_tpu \
   --phase stable \
   --max-seq-len 1024 \
-  --micro-batch-size 8 \
-  --grad-accum-steps 64 \
+  --micro-batch-size 16 \
+  --grad-accum-steps 32 \
   --max-steps 38000 \
   --rewarmup-steps 200 \
   --lr 6e-4 \
   --log-interval 10 \
   --save-interval 300 \
   --milestone-interval 2000 \
-  --hf-repo stanton-Ni/chat-0.1B-base
+  --hf-repo stanton-Ni/chat-0.1B-base \
+  --use-tpu-flash-attn

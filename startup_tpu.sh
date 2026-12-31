@@ -24,10 +24,14 @@ fi
 cd "$HOME/chat-0.1B"
 mkdir -p data checkpoints/pretrain_tpu
 
-# 2. 确保 torch_xla (TPU v5e) 与基础依赖已安装
+# 2. 确保 torch_xla (TPU v5e) + 配套 jax==0.4.33 (解锁 Pallas FlashAttention) 与基础依赖已安装
 if ! python3 -c "import torch_xla" >/dev/null 2>&1; then
   echo "[startup_tpu] 安装 torch==2.5.1 + torch_xla[tpu]==2.5.1 ..."
   pip3 install -q torch==2.5.1 "torch_xla[tpu]==2.5.1" -f https://storage.googleapis.com/libtpu-releases/index.html
+fi
+if ! python3 -c "import jax; assert jax.__version__ == '0.4.33'" >/dev/null 2>&1; then
+  echo "[startup_tpu] 对齐 jax==0.4.33 jaxlib==0.4.33 以启用 TPU Pallas FlashAttention ..."
+  pip3 install -q "jax==0.4.33" "jaxlib==0.4.33"
 fi
 pip3 install -q numpy tokenizers datasets huggingface_hub
 

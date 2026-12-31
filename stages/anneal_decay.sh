@@ -56,8 +56,8 @@ python3 -u train_pretrain_tpu.py \
   --out-dir "$OUT_DIR" \
   --phase decay \
   --max-seq-len 1024 \
-  --micro-batch-size 8 \
-  --grad-accum-steps 64 \
+  --micro-batch-size 16 \
+  --grad-accum-steps 32 \
   --max-steps "${ANNEAL_STEPS:-3800}" \
   --rewarmup-steps 50 \
   --lr "${ANNEAL_LR:-6e-4}" \
@@ -65,7 +65,8 @@ python3 -u train_pretrain_tpu.py \
   --log-interval 10 \
   --save-interval 300 \
   --milestone-interval "${ANNEAL_STEPS:-3800}" \
-  --hf-repo ""
+  --hf-repo "" \
+  --use-tpu-flash-attn
 
 if [ -n "${HF_TOKEN:-}" ]; then
   echo "[stage:anneal_decay] Uploading annealed checkpoint to HF ${ANNEAL_HF_SUBDIR:-anneal_20b}/ ..."
