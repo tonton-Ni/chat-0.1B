@@ -10,6 +10,10 @@ import time
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+import transformers.generation.stopping_criteria as _sc
+
+# 绕开 torch_xla 在 v5e-1 上的 torch.isin() 16MB VMEM bug
+_sc.isin_mps_friendly = lambda elements, test_elements: (elements.unsqueeze(-1) == test_elements.to(elements.device)).any(dim=-1)
 
 try:
     import torch_xla.core.xla_model as xm
