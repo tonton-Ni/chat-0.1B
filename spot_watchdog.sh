@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# 双区错峰 Spot TPU 自动守夜脚本（部署在 Always Free e2-micro 上，$0/月）
+# 双区错峰 Spot TPU 自动守夜 + 复活自动续训脚本（部署在 Always Free e2-micro 上，$0/月）
 # 功能：
-#   1. 优先检查主区 europe-west4-b 与备区 us-west1-c，任意一边在线(READY/CREATING/REPAIRING)则直接休眠，绝不双开
-#   2. 两边都不在线时，先试主区再试错峰备区；均缺货则退避 120s
+#   1. 优先检查主区 europe-west4-b 与备区 us-west1-c，任意一边在线(READY/CREATING/REPAIRING)则休眠，绝不双开
+#   2. 两边都不在线时，按 UTC 错峰策略先试更空区域，失败则切另一区；均缺货退避 120s
+#   3. 任一区域成功拉起/重建后，自动注入 ~/.hf_env 并通过 SSH 触发 GitHub 最新 startup_tpu.sh 实现全自动续训
 # 用法: nohup bash ~/spot_watchdog.sh > ~/spot_watchdog.log 2>&1 < /dev/null &
 
 set -u
@@ -16,6 +17,7 @@ ACCEL_TYPE="${ACCEL_TYPE:-v5litepod-1}"
 RUNTIME_VER="${RUNTIME_VER:-v2-alpha-tpuv5-lite}"
 CHECK_INTERVAL="${CHECK_INTERVAL:-60}"
 LOG_FILE="${LOG_FILE:-$HOME/spot_watchdog.log}"
+STARTUP_URL="https://raw.githubusercontent.com/tonton-Ni/chat-0.1B/main/startup_tpu.sh"
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
@@ -44,6 +46,28 @@ try_start_or_create() {
   return $?
 }
 
+bootstrap_tpu() {
+  local name="$1" zone="$2"
+  log "[BOOTSTRAP] 等待 $name @ $zone SSH 就绪并自动续训 ..."
+  local i
+  for i in 1 2 3 4 5 6; do
+    sleep 20
+    if [ -f "$HOME/.hf_env" ]; then
+      gcloud compute tpus tpu-vm scp "$HOME/.hf_env" "$name:~/.hf_env" \
+        --project="$PROJECT" --zone="$zone" --quiet >> "$LOG_FILE" 2>&1 || true
+    fi
+    if gcloud compute tpus tpu-vm ssh "$name" \
+      --project="$PROJECT" --zone="$zone" --quiet \
+      --command="chmod 600 ~/.hf_env 2>/dev/null || true; curl -sSL $STARTUP_URL | bash" >> "$LOG_FILE" 2>&1; then
+      log "[BOOTSTRAP] 成功在 $name @ $zone 拉起自动续训！"
+      return 0
+    fi
+    log "[BOOTSTRAP] 第 $i 次 SSH 引导未就绪，20s 后重试 ..."
+  done
+  log "[BOOTSTRAP] 警告: 6 次尝试后未能自动 SSH 引导 $name @ $zone"
+  return 1
+}
+
 is_alive() {
   local s="$1"
   [ "$s" = "READY" ] || [ "$s" = "CREATING" ] || [ "$s" = "REPAIRING" ] || [ "$s" = "STARTING" ]
@@ -70,11 +94,13 @@ check_once() {
     log "[WARN] 双区均不在线，按错峰策略(UTC ${hour}h)先试北美 $BACKUP_ZONE ..."
     if try_start_or_create "$BACKUP_NAME" "$BACKUP_ZONE" "$b_state"; then
       log "[RECOVERED] 北美区已拉起: $BACKUP_NAME @ $BACKUP_ZONE"
+      bootstrap_tpu "$BACKUP_NAME" "$BACKUP_ZONE"
       return 0
     fi
     log "[WARN] 北美失败，切换欧洲 $PRIMARY_ZONE ..."
     if try_start_or_create "$PRIMARY_NAME" "$PRIMARY_ZONE" "$p_state"; then
       log "[RECOVERED] 欧洲区已拉起: $PRIMARY_NAME @ $PRIMARY_ZONE"
+      bootstrap_tpu "$PRIMARY_NAME" "$PRIMARY_ZONE"
       return 0
     fi
   else
@@ -82,11 +108,13 @@ check_once() {
     log "[WARN] 双区均不在线，按错峰策略(UTC ${hour}h)先试欧洲 $PRIMARY_ZONE ..."
     if try_start_or_create "$PRIMARY_NAME" "$PRIMARY_ZONE" "$p_state"; then
       log "[RECOVERED] 欧洲区已拉起: $PRIMARY_NAME @ $PRIMARY_ZONE"
+      bootstrap_tpu "$PRIMARY_NAME" "$PRIMARY_ZONE"
       return 0
     fi
     log "[WARN] 欧洲失败，切换北美 $BACKUP_ZONE ..."
     if try_start_or_create "$BACKUP_NAME" "$BACKUP_ZONE" "$b_state"; then
       log "[RECOVERED] 北美区已拉起: $BACKUP_NAME @ $BACKUP_ZONE"
+      bootstrap_tpu "$BACKUP_NAME" "$BACKUP_ZONE"
       return 0
     fi
   fi
@@ -95,7 +123,7 @@ check_once() {
   return 2
 }
 
-log "=== 双区错峰 Spot 守夜启动: $PRIMARY_ZONE <-> $BACKUP_ZONE ==="
+log "=== 双区错峰 Spot 守夜+自动续训启动: $PRIMARY_ZONE <-> $BACKUP_ZONE ==="
 if [ "${ONCE:-0}" = "1" ]; then
   check_once
   exit $?

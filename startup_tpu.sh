@@ -1,41 +1,52 @@
 #!/usr/bin/env bash
-# TPU VM 开机自启脚本（被 Spot 回收重建时自动执行，实现 100% 无人值守续训）
+# TPU VM 开机/复活自启脚本（由 spot_watchdog.sh 远程触发，实现 100% 无人值守续训）
 # 数据流向：
 #   代码   <- GitHub (https://github.com/tonton-Ni/chat-0.1B.git)
-#   权重   <- Hugging Face (stanton-Ni/chat-0.1B-base)
-#   续训   -> 每 500 步自动保存 latest.pt（可按需配 HF_TOKEN 回传）
+#   权重   <- Hugging Face (stanton-Ni/chat-0.1B-base/latest.pt)
+#   Token  <- spot_watchdog.sh 安全注入到 ~/.hf_env（不入库）
+#   续训   -> 每 500 步自动保存并异步推 HF latest.pt，每 2000 步归档 milestone
 
 set -euo pipefail
 LOG="$HOME/startup_tpu.log"
 exec >> "$LOG" 2>&1
 
-echo "[startup_tpu] $(date '+%Y-%m-%d %H:%M:%S') === TPU 开机自启开始 ==="
+echo "[startup_tpu] $(date '+%Y-%m-%d %H:%M:%S') === TPU 开机/复活自启开始 ==="
+
+# 0. 防重入：如果打包或预训练已在运行，直接退出
+if pgrep -f "train_pretrain_tpu.py|prepare_commonsense_tpu.py|run_8b_to_20b_tpu.sh" >/dev/null 2>&1; then
+  echo "[startup_tpu] 训练/打包任务已在运行中，跳过重复启动"
+  exit 0
+fi
 
 # 1. 拉取/更新最新训练代码（GitHub）
 if [ ! -d "$HOME/chat-0.1B/.git" ]; then
   git clone https://github.com/tonton-Ni/chat-0.1B.git "$HOME/chat-0.1B"
 else
-  git -C "$HOME/chat-0.1B" pull --ff-only || true
+  git -C "$HOME/chat-0.1B" fetch origin main || true
+  git -C "$HOME/chat-0.1B" reset --hard origin/main || true
 fi
 cd "$HOME/chat-0.1B"
-mkdir -p data checkpoints/pretrain_edu
+mkdir -p data checkpoints/pretrain_tpu
 
-# 2. 安装基础依赖
+# 2. 确保 torch_xla (TPU v5e) 与基础依赖已安装
+if ! python3 -c "import torch_xla" >/dev/null 2>&1; then
+  echo "[startup_tpu] 安装 torch==2.5.1 + torch_xla[tpu]==2.5.1 ..."
+  pip3 install -q torch==2.5.1 "torch_xla[tpu]==2.5.1" -f https://storage.googleapis.com/libtpu-releases/index.html
+fi
 pip3 install -q numpy tokenizers datasets huggingface_hub
 
-# 3. 从 Hugging Face 秒拉最新权重与词表
-python3 - <<'PY'
-import os
-from huggingface_hub import hf_hub_download
+# 3. 拉取词表（若缺失）
+if [ ! -s "checkpoints/tokenizer.json" ]; then
+  curl -sSL "https://huggingface.co/stanton-Ni/chat-0.1B-base/resolve/main/tokenizer.json" -o "checkpoints/tokenizer.json"
+fi
 
-repo_id = "stanton-Ni/chat-0.1B-base"
-if not os.path.exists("tokenizer.json"):
-    hf_hub_download(repo_id=repo_id, filename="tokenizer.json", local_dir=".")
-if not os.path.exists("checkpoints/pretrain_edu/latest.pt"):
-    hf_hub_download(repo_id=repo_id, filename="latest.pt", local_dir="checkpoints/pretrain_edu")
-print("[startup_tpu] HF 权重与词表拉取完成")
-PY
+# 4. 从 HF 同步最新 latest.pt（确保跨区新建或重启都能无缝续训）
+if [ ! -s "checkpoints/pretrain_tpu/latest.pt" ]; then
+  echo "[startup_tpu] 从 HF 拉取 latest.pt ..."
+  curl -sSL "https://huggingface.co/stanton-Ni/chat-0.1B-base/resolve/main/latest.pt" -o "checkpoints/pretrain_tpu/latest.pt" || true
+fi
 
-echo "[startup_tpu] $(date '+%Y-%m-%d %H:%M:%S') === 环境与权重已就绪 ==="
-# 在此挂载你的 PyTorch/XLA 或 JAX 训练命令（支持 --init-from checkpoints/pretrain_edu/latest.pt 续训）
-# nohup python3 -u train_tpu.py --init-from checkpoints/pretrain_edu/latest.pt > train_tpu.log 2>&1 < /dev/null &
+chmod +x run_8b_to_20b_tpu.sh
+echo "[startup_tpu] $(date '+%Y-%m-%d %H:%M:%S') === 启动 run_8b_to_20b_tpu.sh ==="
+setsid nohup bash run_8b_to_20b_tpu.sh > pretrain_8b_20b.log 2>&1 < /dev/null &
+echo "[startup_tpu] 已在后台拉起续训流水线"
