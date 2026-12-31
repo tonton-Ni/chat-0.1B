@@ -63,7 +63,7 @@ python3 -u train_pretrain_tpu.py \
   --lr "${ANNEAL_LR:-6e-4}" \
   --min-lr "${ANNEAL_MIN_LR:-0.0}" \
   --log-interval 10 \
-  --save-interval 500 \
+  --save-interval 300 \
   --milestone-interval "${ANNEAL_STEPS:-3800}" \
   --hf-repo ""
 

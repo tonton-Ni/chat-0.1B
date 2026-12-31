@@ -82,7 +82,7 @@ python3 -u train_pretrain_tpu.py \
   --rewarmup-steps 200 \
   --lr "${STABLE_LR:-6e-4}" \
   --log-interval 10 \
-  --save-interval 500 \
+  --save-interval 300 \
   --milestone-interval 2000 \
   --hf-repo stanton-Ni/chat-0.1B-base
 
