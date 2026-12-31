@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import queue
 import threading
 import time
 from typing import List, Tuple
@@ -72,6 +73,30 @@ def sample_mixed_batch(
         xs[row_i] = chunk[:-1]
         ys[row_i] = chunk[1:]
     return torch.from_numpy(xs), torch.from_numpy(ys)
+
+
+class BatchPrefetcher:
+    """Overlaps CPU np.memmap sampling with TPU execution via a background thread."""
+
+    def __init__(self, datasets, probs, batch_size: int, seq_len: int, seed: int, buf_size: int = 32):
+        self._q: queue.Queue = queue.Queue(maxsize=buf_size)
+        self._stop = threading.Event()
+        self._rng = np.random.default_rng(seed)
+        self._args = (datasets, probs, batch_size, seq_len)
+        self._t = threading.Thread(target=self._run, daemon=True)
+        self._t.start()
+
+    def _run(self) -> None:
+        datasets, probs, batch_size, seq_len = self._args
+        while not self._stop.is_set():
+            batch = sample_mixed_batch(datasets, probs, batch_size, seq_len, self._rng)
+            self._q.put(batch)
+
+    def next_batch(self) -> Tuple[torch.Tensor, torch.Tensor]:
+        return self._q.get()
+
+    def stop(self) -> None:
+        self._stop.set()
 
 
 def async_upload_hf(local_path: str, path_in_repo: str, repo_id: str, token: str) -> None:
@@ -144,11 +169,12 @@ def main() -> None:
     parser.add_argument("--save-interval", type=int, default=500)
     parser.add_argument("--milestone-interval", type=int, default=2000)
     parser.add_argument("--hf-repo", default="stanton-Ni/chat-0.1B-base")
+    parser.add_argument("--use-tpu-flash-attn", action="store_true", help="Enable TPU Pallas FlashAttention")
+    parser.add_argument("--grad-checkpoint", action="store_true", help="Enable activation checkpointing")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
-    rng = np.random.default_rng(args.seed)
 
     device = xm.xla_device()
     hf_token = os.environ.get("HF_TOKEN", "").strip()
@@ -156,6 +182,10 @@ def main() -> None:
 
     mcfg = ModelConfig(max_seq_len=args.max_seq_len)
     model = ChatLLM(mcfg)
+    if args.use_tpu_flash_attn:
+        model.enable_tpu_flash_attn(True)
+    if args.grad_checkpoint:
+        model.grad_checkpoint = True
     start_step = 0
     if args.init_from and args.init_from != "scratch" and os.path.exists(args.init_from):
         ckpt = torch.load(args.init_from, map_location="cpu", weights_only=False)
@@ -165,7 +195,11 @@ def main() -> None:
         print(f"[pretrain-tpu] loaded {args.init_from} (start_step={start_step})", flush=True)
 
     model = model.to(device)
-    print(f"[pretrain-tpu] params={model.count_params()/1e6:.2f}M (FP32 master + autocast bf16)", flush=True)
+    print(
+        f"[pretrain-tpu] params={model.count_params()/1e6:.2f}M "
+        f"(FP32 master + autocast bf16 | tpu_fa={args.use_tpu_flash_attn} | gc={args.grad_checkpoint})",
+        flush=True,
+    )
 
     decay_params = [p for p in model.parameters() if p.requires_grad and p.dim() >= 2]
     nodecay_params = [p for p in model.parameters() if p.requires_grad and p.dim() < 2]
@@ -183,6 +217,7 @@ def main() -> None:
     desc = ", ".join(f"{os.path.basename(p)}:{w:.2f}({len(m)/1e9:.2f}B)" for (p, m), w in zip(datasets, probs))
     print(f"[data-mix] {desc} | {tokens_per_step:,} tok/step", flush=True)
 
+    prefetcher = BatchPrefetcher(datasets, probs, args.micro_batch_size, args.max_seq_len, args.seed)
     t0 = time.time()
     model.train()
     for step in range(start_step, args.max_steps):
@@ -194,7 +229,7 @@ def main() -> None:
         loss_accum = torch.zeros((), device=device)
 
         for _ in range(args.grad_accum_steps):
-            x_cpu, y_cpu = sample_mixed_batch(datasets, probs, args.micro_batch_size, args.max_seq_len, rng)
+            x_cpu, y_cpu = prefetcher.next_batch()
             x = x_cpu.to(device)
             y = y_cpu.to(device)
             with torch.autocast("xla", dtype=torch.bfloat16):

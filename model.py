@@ -63,6 +63,7 @@ class GroupedQueryAttention(nn.Module):
         self.wv = nn.Linear(cfg.d_model, self.n_kv_heads * self.head_dim, bias=False)
         self.wo = nn.Linear(self.n_heads * self.head_dim, cfg.d_model, bias=False)
         self.resid_dropout = nn.Dropout(cfg.dropout)
+        self.use_tpu_flash_attn = False
 
     def forward(
         self,
@@ -82,14 +83,31 @@ class GroupedQueryAttention(nn.Module):
             k = k.repeat_interleave(self.n_rep, dim=1)
             v = v.repeat_interleave(self.n_rep, dim=1)
 
-        out = F.scaled_dot_product_attention(
-            q,
-            k,
-            v,
-            attn_mask=attn_mask,
-            dropout_p=self.dropout if self.training else 0.0,
-            is_causal=attn_mask is None,
-        )
+        if self.use_tpu_flash_attn and attn_mask is None and q.device.type == "xla":
+            from torch_xla.experimental.custom_kernel import flash_attention
+            pad_dim = (128 - (self.head_dim % 128)) % 128
+            if pad_dim > 0:
+                q_fa = F.pad(q, (0, pad_dim))
+                k_fa = F.pad(k, (0, pad_dim))
+                v_fa = F.pad(v, (0, pad_dim))
+            else:
+                q_fa, k_fa, v_fa = q, k, v
+            out = flash_attention(
+                q_fa, k_fa, v_fa,
+                causal=True,
+                sm_scale=1.0 / math.sqrt(self.head_dim),
+            )
+            if pad_dim > 0:
+                out = out[..., : self.head_dim]
+        else:
+            out = F.scaled_dot_product_attention(
+                q,
+                k,
+                v,
+                attn_mask=attn_mask,
+                dropout_p=self.dropout if self.training else 0.0,
+                is_causal=attn_mask is None,
+            )
         out = out.transpose(1, 2).contiguous().view(bsz, seq_len, -1)
         return self.resid_dropout(self.wo(out))
 
@@ -143,6 +161,7 @@ class ChatLLM(nn.Module):
         self.register_buffer("rope_sin", sin, persistent=False)
 
         self.apply(self._init_weights)
+        self.grad_checkpoint = False
         # Residual projection scaled init
         scale = 0.02 / math.sqrt(2 * cfg.n_layers)
         for name, p in self.named_parameters():
@@ -157,6 +176,10 @@ class ChatLLM(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
+    def enable_tpu_flash_attn(self, enabled: bool = True) -> None:
+        for layer in self.layers:
+            layer.attn.use_tpu_flash_attn = enabled
+
     def count_params(self) -> int:
         return sum(p.numel() for p in self.parameters())
 
@@ -168,7 +191,12 @@ class ChatLLM(nn.Module):
     ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
         x = self.tok_emb(input_ids)
         for layer in self.layers:
-            x = layer(x, self.rope_cos, self.rope_sin, attn_mask=attn_mask)
+            if self.grad_checkpoint and self.training and attn_mask is None:
+                x = torch.utils.checkpoint.checkpoint(
+                    layer, x, self.rope_cos, self.rope_sin, use_reentrant=False
+                )
+            else:
+                x = layer(x, self.rope_cos, self.rope_sin, attn_mask=attn_mask)
         x = self.norm(x)
         logits = self.lm_head(x)
 
