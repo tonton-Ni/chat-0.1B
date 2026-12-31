@@ -76,8 +76,8 @@ python3 -u train_pretrain_tpu.py \
   --out-dir checkpoints/pretrain_tpu \
   --phase stable \
   --max-seq-len 1024 \
-  --micro-batch-size 32 \
-  --grad-accum-steps 16 \
+  --micro-batch-size 8 \
+  --grad-accum-steps 64 \
   --max-steps "${STABLE_MAX_STEPS:-38000}" \
   --rewarmup-steps 200 \
   --lr "${STABLE_LR:-6e-4}" \

@@ -56,8 +56,8 @@ python3 -u train_pretrain_tpu.py \
   --out-dir "$OUT_DIR" \
   --phase decay \
   --max-seq-len 1024 \
-  --micro-batch-size 32 \
-  --grad-accum-steps 16 \
+  --micro-batch-size 8 \
+  --grad-accum-steps 64 \
   --max-steps "${ANNEAL_STEPS:-3800}" \
   --rewarmup-steps 50 \
   --lr "${ANNEAL_LR:-6e-4}" \
