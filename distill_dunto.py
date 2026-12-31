@@ -84,19 +84,25 @@ def main() -> None:
             msgs = [{"role": "system", "content": DUNTO_SYSTEM}, {"role": "user", "content": q}]
             text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
             inp = tok([text], return_tensors="pt").to(device)
+            eos_id = int(tok.eos_token_id)
+            gen_tokens = []
             with torch.no_grad():
-                out = model.generate(
-                    **inp,
-                    max_new_tokens=96,
-                    temperature=0.8,
-                    top_p=0.9,
-                    do_sample=True,
-                    eos_token_id=int(tok.eos_token_id),
-                )
-            if HAS_XLA:
-                xm.mark_step()
-            gen_ids = out[0, inp["input_ids"].shape[1] :].cpu()
-            reply = tok.decode(gen_ids, skip_special_tokens=True).strip()
+                out = model(input_ids=inp["input_ids"], use_cache=True)
+                past = out.past_key_values
+                next_logits = out.logits[:, -1, :].float()
+                for _ in range(96):
+                    probs = torch.softmax(next_logits / 0.8, dim=-1)
+                    next_tok = torch.multinomial(probs, num_samples=1)
+                    if HAS_XLA:
+                        xm.mark_step()
+                    tid = int(next_tok.item())
+                    if tid == eos_id:
+                        break
+                    gen_tokens.append(tid)
+                    out = model(input_ids=next_tok, past_key_values=past, use_cache=True)
+                    past = out.past_key_values
+                    next_logits = out.logits[:, -1, :].float()
+            reply = tok.decode(gen_tokens, skip_special_tokens=True).strip()
             if not reply or BAD_REPLY_RE.search(reply) or len(reply) > 180:
                 continue
             fout.write(
