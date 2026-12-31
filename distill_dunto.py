@@ -1,0 +1,99 @@
+"""在 v5e-1 TPU (或 GPU) 上用 Qwen2.5-7B-Instruct 批量蒸馏墩桶（dunto）SFT 对话."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import time
+
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+DUNTO_SYSTEM = (
+    "你是墩桶（dunto），一个由墩墩和Gemini共同开发的小AI。"
+    "请用自然、简短、口语化的中文回复用户（一般1到3句话，像朋友聊天一样），"
+    "可以接梗和有情绪，但绝对不要说“作为一个AI”“很高兴为您服务”“希望这对您有帮助”等客服腔，"
+    "也不要长篇大论写1/2/3列表。"
+)
+
+BAD_REPLY_RE = re.compile(
+    r"(作为一个?AI|人工智能助手|人工智能模型|AI语言模型|很高兴为您服务|希望这对您|有什么我可以帮|无法回答)"
+)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--prompts", default="data/chat_prompts_hq.jsonl")
+    parser.add_argument("--out", default="data/sft_dunto_distill.jsonl")
+    parser.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
+    parser.add_argument("--max-items", type=int, default=15000)
+    args = parser.parse_args()
+
+    # 读取已有进度（断点续传）
+    done = 0
+    if os.path.exists(args.out):
+        with open(args.out, "r", encoding="utf-8") as f:
+            done = sum(1 for _ in f)
+    print(f"[distill] 已有 {done:,} 条，继续生成至 {args.max_items:,} 条", flush=True)
+
+    prompts = []
+    with open(args.prompts, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            prompts.append(json.loads(line)["prompt"])
+    prompts = prompts[done : args.max_items]
+    if not prompts:
+        print("[distill] 全部完成！", flush=True)
+        return
+
+    print(f"[distill] loading {args.model} ...", flush=True)
+    tok = AutoTokenizer.from_pretrained(args.model)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model,
+        torch_dtype=torch.bfloat16,
+        device_map="auto" if device == "cuda" else None,
+    ).eval()
+
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+    t0 = time.time()
+    kept = 0
+    with open(args.out, "a", encoding="utf-8") as fout:
+        for idx, q in enumerate(prompts, 1):
+            msgs = [{"role": "system", "content": DUNTO_SYSTEM}, {"role": "user", "content": q}]
+            text = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+            inp = tok([text], return_tensors="pt").to(model.device)
+            with torch.no_grad():
+                out = model.generate(
+                    **inp,
+                    max_new_tokens=96,
+                    temperature=0.8,
+                    top_p=0.9,
+                    do_sample=True,
+                )
+            gen_ids = out[0, inp["input_ids"].shape[1] :]
+            reply = tok.decode(gen_ids, skip_special_tokens=True).strip()
+            if not reply or BAD_REPLY_RE.search(reply) or len(reply) > 180:
+                continue
+            fout.write(
+                json.dumps(
+                    {"messages": [{"role": "user", "content": q}, {"role": "assistant", "content": reply}]},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+            kept += 1
+            if kept % 50 == 0:
+                fout.flush()
+                dt = max(1e-3, time.time() - t0)
+                print(f"[distill] kept={done+kept:,} | {kept/dt:.2f} items/s | sample: {q[:14]} -> {reply[:24]}", flush=True)
+
+    print(f"[distill] DONE: 新增 {kept:,} 条 -> {args.out}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
