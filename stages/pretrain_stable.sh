@@ -9,7 +9,28 @@ set +a
 
 mkdir -p data checkpoints/pretrain_tpu
 
-echo "[stage:pretrain_stable] === Step 1: Ensure commonsense .bin shards exist ==="
+echo "[stage:pretrain_stable] === Step 1: Ensure commonsense .bin shards exist (HF fast-cache -> fallback packer) ==="
+HF_DATA_REPO="stanton-Ni/chat-0.1B-commonsense-bins"
+fetch_bin_from_hf() {
+  local fname="$1" min_bytes="$2"
+  if [ -s "data/$fname" ] && [ "$(stat -c%s "data/$fname" 2>/dev/null || echo 0)" -ge "$min_bytes" ]; then
+    return 0
+  fi
+  if [ -n "${HF_TOKEN:-}" ]; then
+    echo "[stage:pretrain_stable] Fast-downloading data/$fname from HF dataset $HF_DATA_REPO ..."
+    curl -fsSL -H "Authorization: Bearer $HF_TOKEN" \
+      "https://huggingface.co/datasets/$HF_DATA_REPO/resolve/main/$fname" \
+      -o "data/$fname.tmp" && mv "data/$fname.tmp" "data/$fname" || rm -f "data/$fname.tmp"
+  fi
+}
+
+# Try fast parallel download from HF dataset cache first (~2 min for all 10.5 GB on fresh cross-zone VM)
+fetch_bin_from_hf zhihu.bin   100000000 &
+fetch_bin_from_hf stories.bin 10000000  &
+fetch_bin_from_hf skypile.bin 100000000 &
+fetch_bin_from_hf edu_p2.bin  100000000 &
+wait || true
+
 PIDS=()
 if [ ! -s data/zhihu.bin ] || [ "$(stat -c%s data/zhihu.bin 2>/dev/null || echo 0)" -lt 10000000 ]; then
   python3 -u prepare_commonsense_tpu.py --source zhihu   --target-tokens 800000000  > pack_zhihu.log   2>&1 &

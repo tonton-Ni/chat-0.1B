@@ -10,6 +10,19 @@ set +a
 OUT_DIR="checkpoints/${ANNEAL_HF_SUBDIR:-anneal_20b}"
 mkdir -p data "$OUT_DIR"
 
+# Try fast HF dataset cache if local .bin files are missing
+HF_DATA_REPO="stanton-Ni/chat-0.1B-commonsense-bins"
+if [ -n "${HF_TOKEN:-}" ]; then
+  for fname in zhihu.bin stories.bin skypile.bin edu_p2.bin; do
+    if [ ! -s "data/$fname" ]; then
+      curl -fsSL -H "Authorization: Bearer $HF_TOKEN" \
+        "https://huggingface.co/datasets/$HF_DATA_REPO/resolve/main/$fname" \
+        -o "data/$fname.tmp" && mv "data/$fname.tmp" "data/$fname" || rm -f "data/$fname.tmp" &
+    fi
+  done
+  wait || true
+fi
+
 # High-quality commonsense mix for WSD Decay (higher weight on Zhihu everyday Q&A + clean edu)
 MIX=""
 [ -s data/zhihu.bin ]   && MIX="${MIX}data/zhihu.bin:0.40,"
