@@ -161,11 +161,11 @@ check_once() {
     log "[WARN] 备区原地重启失败，转入 UTC 错峰策略 ..."
   fi
 
-  # 2. 原地重启均不可用时，再按 UTC 时区错峰新建
+  # 2. 原地重启均不可用时，再按 UTC 时区错峰新建（冬令时避开当地 09:00-18:00 上班高峰）
   local hour
-  hour=$(date -u +%H)
-  if [ "$hour" -lt 12 ]; then
-    # UTC 00-11 (北京时间 08-19): 北美西区深夜更空，优先 us-west1-c
+  hour=$((10#$(date -u +%H)))
+  if [ "$hour" -ge 8 ] && [ "$hour" -lt 17 ]; then
+    # UTC 08-16 (北京 16-01): 欧洲白天高峰(09-18 CET)，美西凌晨最空(00-09 PST)
     log "[WARN] 双区均不在线，按错峰策略(UTC ${hour}h)先试北美 $BACKUP_ZONE ..."
     if try_start_or_create "$BACKUP_NAME" "$BACKUP_ZONE" "$b_state"; then
       log "[RECOVERED] 北美区已拉起: $BACKUP_NAME @ $BACKUP_ZONE"
@@ -179,7 +179,7 @@ check_once() {
       return 0
     fi
   else
-    # UTC 12-23 (北京时间 20-07): 欧洲更空，优先 europe-west4-b
+    # UTC 17-07 (北京 01-16): 欧洲晚间/凌晨最空(18-09 CET)，优先 europe-west4-b
     log "[WARN] 双区均不在线，按错峰策略(UTC ${hour}h)先试欧洲 $PRIMARY_ZONE ..."
     if try_start_or_create "$PRIMARY_NAME" "$PRIMARY_ZONE" "$p_state"; then
       log "[RECOVERED] 欧洲区已拉起: $PRIMARY_NAME @ $PRIMARY_ZONE"
