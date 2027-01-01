@@ -36,3 +36,8 @@ python3 -u train_pretrain_tpu.py \
 
 upload_hf_file "$OUT_DIR/latest.pt" "${ANNEAL_HF_SUBDIR:-anneal_20b}/latest.pt"
 upload_hf_file "checkpoints/tokenizer.json" "${ANNEAL_HF_SUBDIR:-anneal_20b}/tokenizer.json"
+
+if [ "${AUTO_CHAIN_SFT:-0}" = "1" ] && [ -f "$(dirname "$0")/sft_tpu.sh" ]; then
+  echo "[stage:anneal_decay] AUTO_CHAIN_SFT=1 -> launching stages/sft_tpu.sh (dunto v3) ..."
+  bash "$(dirname "$0")/sft_tpu.sh"
+fi
