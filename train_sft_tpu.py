@@ -44,14 +44,26 @@ class FixedSFTDataset(Dataset):
         asst_id = tok.token_to_id(ASSISTANT_TOKEN)
         end_id = tok.token_to_id(IM_END_TOKEN)
 
-        def add_pair(q: str, a: str) -> None:
-            u_ids = tok.encode(q).ids
-            a_ids = tok.encode(a).ids
-            seg_u = [user_id] + u_ids + [end_id]
-            seg_a = [asst_id] + a_ids + [end_id]
-            ids = seg_u + seg_a
-            labels = [-100] * len(seg_u) + [-100] + a_ids + [end_id]
-            if len(ids) < 2:
+        def add_conv(msgs: List[dict]) -> None:
+            ids: List[int] = []
+            labels: List[int] = []
+            has_asst = False
+            for m in msgs:
+                role = m.get("role") or ""
+                content = str(m.get("content") or "").strip()
+                if not content:
+                    continue
+                c_ids = tok.encode(content).ids
+                if role == "user":
+                    seg = [user_id] + c_ids + [end_id]
+                    ids.extend(seg)
+                    labels.extend([-100] * len(seg))
+                elif role == "assistant":
+                    seg = [asst_id] + c_ids + [end_id]
+                    ids.extend(seg)
+                    labels.extend([-100] + c_ids + [end_id])
+                    has_asst = True
+            if not has_asst or len(ids) < 2:
                 return
             ids = ids[: max_len + 1]
             labels = labels[: max_len + 1]
@@ -70,11 +82,11 @@ class FixedSFTDataset(Dataset):
                 obj = json.loads(line)
                 msgs = obj.get("messages") or []
                 if len(msgs) >= 2:
-                    add_pair(msgs[0]["content"], msgs[1]["content"])
+                    add_conv(msgs)
 
         for _ in range(persona_repeat):
             for q, a in PERSONA_QA:
-                add_pair(q, a)
+                add_conv([{"role": "user", "content": q}, {"role": "assistant", "content": a}])
 
         self.max_len = max_len
 
@@ -93,12 +105,12 @@ def save_ckpt(model: ChatLLM, mcfg: ModelConfig, path: str, epoch: int, step: in
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-jsonl", default="data/sft_dunto_distill.jsonl")
+    parser.add_argument("--data-jsonl", default="data/sft_dunto_v3_30k.jsonl")
     parser.add_argument("--tokenizer", default="checkpoints/tokenizer.json")
     parser.add_argument("--init-ckpt", default="checkpoints/anneal_v1/step_800.pt")
-    parser.add_argument("--out-dir", default="checkpoints/dunto_v2_sft_fp32")
-    parser.add_argument("--seq-len", type=int, default=256)
-    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--out-dir", default="checkpoints/dunto_v3_sft")
+    parser.add_argument("--seq-len", type=int, default=384)
+    parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--lr", type=float, default=5e-5)
     parser.add_argument("--min-lr", type=float, default=5e-6)

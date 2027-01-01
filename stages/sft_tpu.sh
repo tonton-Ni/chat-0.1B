@@ -7,12 +7,14 @@ stage_init
 OUT_DIR="checkpoints/${SFT_HF_SUBDIR:-dunto_v3_sft}"
 mkdir -p "$OUT_DIR"
 
-ensure_hf_file "$HF_MODEL_REPO" "${SFT_DATA_HF:-data/sft_dunto_distill.jsonl}" "data/sft_dunto_distill.jsonl" model 10000
+DATA_REMOTE="${SFT_DATA_HF:-data/sft_dunto_v3_30k.jsonl}"
+DATA_LOCAL="data/$(basename "$DATA_REMOTE")"
+ensure_hf_file "$HF_MODEL_REPO" "$DATA_REMOTE" "$DATA_LOCAL" model 10000
 INIT_CKPT="checkpoints/${SFT_INIT_HF:-anneal_20b/latest.pt}"
 ensure_hf_file "$HF_MODEL_REPO" "${SFT_INIT_HF:-anneal_20b/latest.pt}" "$INIT_CKPT" model 100000000
 
 python3 -u train_sft_tpu.py \
-  --data-jsonl data/sft_dunto_distill.jsonl \
+  --data-jsonl "$DATA_LOCAL" \
   --tokenizer checkpoints/tokenizer.json \
   --init-ckpt "$INIT_CKPT" \
   --out-dir "$OUT_DIR" \
