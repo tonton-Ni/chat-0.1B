@@ -18,34 +18,64 @@ Minimal PyTorch & PyTorch/XLA codebase for training, aligning, and running **100
 
 ---
 
-## Repo Layout / 仓库结构
+## Repo Layout / 仓库完整文件注释
+
+> 为保证正在运行的 TPU 流水线路径稳定，所有脚本保留在根目录；下面按用途完整分组标注（`✅ 当前主力` / `🗂️ 早期或 L4 留档`）。
 
 ```text
-# Core Model & Training / 模型与训练核心
-config.py                   Model / Pretrain / SFT / SimPO configs
-model.py                    100.7M Decoder-only Transformer (CUDA SDPA + TPU Pallas FlashAttention)
-tokenizer_train.py          16,384 Chinese BPE tokenizer training
-prepare_data.py             Text cleaning, dedup, uint16 .bin packing
-prepare_commonsense_tpu.py  Anti-encyclopedia everyday commonsense streaming packer
-train_pretrain.py           CUDA WSD pretrain / annealing (supports --data-mix)
-train_pretrain_tpu.py       TPU v5e FP32-master WSD pretrain + async HF backup + prefetcher
-train_sft.py                CUDA multi-turn SFT (assistant-only loss masking)
-train_sft_tpu.py            TPU v5e fixed-shape FP32-master SFT
-train_simpo.py              Reference-free SimPO + SFT regularization
-eval_probe.py               20-probe Chinese chat evaluation (data/probes.json)
+# ── 1. 核心模型与配置 / Core Model & Config (✅) ─────────────────────────────
+config.py                   模型 / 预训练 / SFT / SimPO 统一超参契约
+model.py                    100.7M Decoder-only Transformer（支持 CUDA SDPA + TPU Pallas FA）
+tokenizer_train.py          自训 16,384 中文 BPE 分词器脚本
+smoke_test.py               本地/云端前向与反向冒烟测试
 
-# TPU Spot Autopilot (Open-Source MLOps) / 双区 Spot TPU 全自动无人值守框架
-SPOT_AUTOPILOT.md           English + Chinese full guide / 中英双语完整文档
-autopilot.env.example       Watchdog config template (copy to ~/autopilot.env, never commit)
-spot_watchdog.sh            Dual-zone off-peak Spot TPU watchdog + SSH bootstrap
-startup_tpu.sh              GitHub-pulling idempotent TPU bootstrap & stage dispatcher
-stage.env                   Declarative stage manifest (edit 1-2 lines & git push to switch!)
-stages/_common.sh           Shared HF cache / checkpoint / chaining helper library
-stages/_template.sh         15-line template for adding any new custom stage
-stages/pretrain_stable.sh   WSD Stable pretraining stage (auto-chains into anneal)
-stages/anneal_decay.sh      WSD 10% Decay annealing stage
-stages/sft_tpu.sh           Distilled SFT + probe eval + HF archival stage
-stages/idle.sh              Standby mode
+# ── 2. 当前 TPU 20B 主力训练链路 / Active TPU Pipeline (✅) ──────────────────
+stage.env                   【最常改】声明式阶段配置（20B 续训 → 退火 → dunto v3 SFT 全自动串联）
+startup_tpu.sh              TPU 开机/复活幂等分发器（拉 GitHub + 装 Pallas FA + 读 stage.env）
+spot_watchdog.sh            $0 免费 e2-micro 双区错峰守夜狗（优先原地重启 + 双在线熔断器）
+stages/_common.sh           阶段公共函数库（读密钥、HF 四路秒拉 .bin、上传权重、自动接力）
+stages/_template.sh         新增自定义阶段的 15 行标准模板
+stages/pretrain_stable.sh   ✅ 阶段 1：8B → 20B 恒定学习率预训练（每 300 步异步备份 HF）
+stages/anneal_decay.sh      ✅ 阶段 2：WSD 2,000 步高质量生活常识退火（归档至 anneal_20b/）
+stages/sft_tpu.sh           ✅ 阶段 3：dunto v3 多轮蒸馏 SFT + 探针评测 + 上传 HF
+stages/idle.sh              安全待机阶段（不启动任何训练）
+prepare_commonsense_tpu.py  反百科腔 4 源生活常识流式打包（Zhihu / SkyPile / Edu / Stories）
+train_pretrain_tpu.py       TPU v5e FP32 主权重 + autocast(bf16) + Pallas FA + 异步预取预训练
+train_sft_tpu.py            TPU v5e 固定 shape FP32 主权重多轮 SFT（seq_len=384）
+run_8b_to_20b_tpu.sh        早期单脚本版 8B→20B 入口（现已被 stage.env + stages/ 取代）
+
+# ── 3. 蒸馏、对齐与评测 / Distillation, Alignment & Eval (✅) ────────────────
+distill_dunto_v3_a100.ipynb ✅ Colab A100 30k 精选多轮防口头禅蒸馏笔记本（Qwen3.5-9B）
+train_simpo.py              无参考模型 SimPO 偏好对齐 + 0.1×SFT 正则
+eval_probe.py               20 道固定中文闲聊探针评测脚本
+data/probes.json            20 道固定中文对话探针题库
+test_reward.py              internlm2-1_8b-reward 自动打分裁判测试脚本
+test_prompt.py              单条 prompt 快速推理调试脚本
+quick_probe.py              预训练中间 checkpoint 快速续写抽测
+
+# ── 4. 文档与协议 / Docs & License ───────────────────────────────────────────
+README.md                   仓库总览与全文件中文注释（本文件）
+SPOT_AUTOPILOT.md           双区 Spot TPU 自动化专题双语说明（独立通用仓见 tpu-spot-autopilot）
+autopilot.env.example       守夜机外部私有配置模板（实际密钥放本地，绝不入库）
+PLAN.md                     项目初始训练路线与阶段规划
+RESOURCES.md                算力预算与硬件方案笔记
+hf_model_card.md            Hugging Face 模型仓库卡片源文件
+LICENSE                     MIT 协议
+.gitignore                  忽略本地权重、数据、日志与敏感配置
+
+# ── 5. 早期 / GPU L4 阶段留档 / Legacy & L4 Scripts (🗂️) ─────────────────────
+prepare_data.py             早期单源清洗去重打包脚本（含 AI 客服腔过滤正则）
+prepare_20b.py              早期多源 20B 流式打包脚本（L4 阶段使用）
+prepare_prompts.py          v2 蒸馏 15k BelleGroup 提问筛选脚本
+train_pretrain.py           CUDA / L4 版 WSD 预训练脚本（前 8B 使用）
+train_sft.py                CUDA / L4 版多轮 SFT 脚本（dunto v1 使用）
+run_sft_dunto.py            dunto v1 一键数据准备与 SFT 脚本
+run_sft_v2_and_simpo.py     dunto v1 强清洗 SFT + On-policy SimPO 流水线脚本
+distill_dunto.py            早期 TPU transformers.generate 蒸馏尝试（已改用 Colab vLLM）
+distill_static_xla.py       早期 TPU 静态 shape 蒸馏尝试（已改用 Colab vLLM）
+pipeline_bg.py              早期 L4 后台打包+训练串联脚本
+run_on_l4.sh                早期 L4 一键启动脚本
+auto_train.sh               早期 L4 自动续训脚本
 ```
 
 ---
