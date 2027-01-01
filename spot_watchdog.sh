@@ -107,6 +107,17 @@ check_once() {
   p_state=$(get_state "$PRIMARY_NAME" "$PRIMARY_ZONE")
   b_state=$(get_state "$BACKUP_NAME" "$BACKUP_ZONE")
 
+  # 0. 双在线熔断器：防止异常/手动操作导致双区同时计费
+  if is_alive "$p_state" && is_alive "$b_state"; then
+    log "[ALERT] 检测到双区同时在线! 主区=$p_state, 备区=$b_state -> 保留优先实例，自动清理重复机防双计费"
+    local drop_name="$BACKUP_NAME" drop_zone="$BACKUP_ZONE"
+    if [ "$p_state" != "READY" ] && [ "$b_state" = "READY" ]; then
+      drop_name="$PRIMARY_NAME"; drop_zone="$PRIMARY_ZONE"
+    fi
+    gcloud compute tpus tpu-vm delete "$drop_name" --project="$PROJECT" --zone="$drop_zone" --quiet >> "$LOG_FILE" 2>&1 || true
+    return 0
+  fi
+
   if is_alive "$p_state"; then
     log "[OK] 主区在线: $PRIMARY_NAME @ $PRIMARY_ZONE ($p_state)，不双开"
     if [ "$p_state" = "READY" ] && [ -n "$LAST_P_STATE" ] && [ "$LAST_P_STATE" != "READY" ]; then
@@ -130,6 +141,27 @@ check_once() {
   LAST_P_STATE="$p_state"
   LAST_B_STATE="$b_state"
 
+  # 1. 优先原地重启（保本地盘：零重装依赖、零重下 .bin、回滚损耗最小）
+  if [ "$p_state" = "STOPPED" ] || [ "$p_state" = "PREEMPTED" ]; then
+    log "[RECOVER] 优先尝试原地重启主区 $PRIMARY_NAME @ $PRIMARY_ZONE (state=$p_state) ..."
+    if try_start_or_create "$PRIMARY_NAME" "$PRIMARY_ZONE" "$p_state"; then
+      log "[RECOVERED] 主区已原地重启: $PRIMARY_NAME @ $PRIMARY_ZONE"
+      bootstrap_tpu "$PRIMARY_NAME" "$PRIMARY_ZONE"
+      return 0
+    fi
+    log "[WARN] 主区原地重启失败，转入 UTC 错峰策略 ..."
+  fi
+  if [ "$b_state" = "STOPPED" ] || [ "$b_state" = "PREEMPTED" ]; then
+    log "[RECOVER] 优先尝试原地重启备区 $BACKUP_NAME @ $BACKUP_ZONE (state=$b_state) ..."
+    if try_start_or_create "$BACKUP_NAME" "$BACKUP_ZONE" "$b_state"; then
+      log "[RECOVERED] 备区已原地重启: $BACKUP_NAME @ $BACKUP_ZONE"
+      bootstrap_tpu "$BACKUP_NAME" "$BACKUP_ZONE"
+      return 0
+    fi
+    log "[WARN] 备区原地重启失败，转入 UTC 错峰策略 ..."
+  fi
+
+  # 2. 原地重启均不可用时，再按 UTC 时区错峰新建
   local hour
   hour=$(date -u +%H)
   if [ "$hour" -lt 12 ]; then
