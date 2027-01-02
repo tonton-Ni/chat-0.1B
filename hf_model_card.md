@@ -3,65 +3,57 @@ language:
 - zh
 license: mit
 tags:
-- pytorch
-- llm
-- pretraining
 - chinese
-- causal-lm
-- small-language-model
-pipeline_tag: text-generation
+- llm
+- from-scratch
+- pytorch
+- tpu
+- pytorch-xla
+- pallas-flash-attention
+- wsd
+- distillation
 ---
 
-# chat-0.1B-base
+# chat-0.1B (`墩桶 / dunto`)
 
-A **100.7M-parameter (0.1B)** Chinese Decoder-only base language model trained from scratch in pure PyTorch on a single NVIDIA L4 GPU.
+A **100.69M-parameter (0.1B) pure Chinese conversational LLM** trained from scratch in pure PyTorch / PyTorch-XLA — zero customer-service tone, natural short Chinese replies, **no `system_prompt`** (persona baked directly into weights).
 
-> **Work in progress:** This repository currently holds an intermediate pretraining checkpoint (`step_4500.pt`, ~2.36B tokens seen out of a 12B-token `chinese-fineweb-edu` run). It is a **base model** (not yet annealed, SFT-tuned, or SimPO-aligned).
-
-- **Code repository:** [github.com/tonton-Ni/chat-0.1B](https://github.com/tonton-Ni/chat-0.1B)
-- **Author:** Stanton Ni (independent middle school student developer)
+- **Codebase (MIT):** [github.com/tonton-Ni/chat-0.1B](https://github.com/tonton-Ni/chat-0.1B)
+- **Spot TPU Autopilot (MITNC-1.0):** [github.com/tonton-Ni/tpu-spot-autopilot](https://github.com/tonton-Ni/tpu-spot-autopilot)
 
 ## Architecture
 
-| Item | Value |
-| :--- | :--- |
-| Parameters | `100.69M` (weight tying enabled) |
-| Vocab size | `16,384` (custom Chinese BPE, `tokenizer.json`) |
-| `d_model` / `ffn_hidden` | `768` / `2048` (SwiGLU) |
-| Layers | `14` |
-| Attention | GQA `12:4` (12 Q heads, 4 KV heads) + RoPE |
-| Norm | RMSNorm |
-| Context length | `1024` |
+- Decoder-only Transformer (`~100.69M` params with weight tying)
+- `d_model=768`, `ffn_hidden=2048` (SwiGLU), `n_layers=14`, GQA `12:4`, RoPE, RMSNorm, `max_seq_len=1024`
+- Custom `16,384` Chinese BPE tokenizer (`tokenizer.json`)
 
-## Training Details
+## Training Summary
 
-- **Dataset:** `opencsg/chinese-fineweb-edu` packed to `data/edu.bin` (`12.00B` tokens, deduplicated `uint16`)
-- **Schedule:** WSD (Warmup-Stable-Decay), `lr=6e-4`, `warmup_steps=1000`, `global_batch_size=524,288 tokens/step`
-- **Precision & Hardware:** `bfloat16` + `torch.compile` on 1× NVIDIA L4 (`~43.5k tok/s`)
-- **Loss progress:** `7.80` (step 50) → `5.38` (step 140) → `2.50` (step 2960) → **`2.41`** (step 4400)
+1. **Pretraining (0 → 20B unique tokens, WSD Stable):**
+   - `0 → 8B`: `opencsg/chinese-fineweb-edu` on NVIDIA L4 (`~43.5k tok/s`, loss `7.80 → 2.28`).
+   - `8B → 20B`: Anti-encyclopedia everyday-commonsense mix (`Zhihu-KOL 27%`, filtered `SkyPile 45%`, `chinese-fineweb-edu 25%`, stories `3%`) on a single Spot Cloud TPU **`v5e-1`** with FP32 master weights + `autocast(bf16)` + **TPU Pallas FlashAttention** (**`~97,000 tok/s`, `2.23× L4`**, domain-shifted loss **`4.67 → 2.45`**).
+2. **WSD Decay (`anneal_20b/`):**
+   - `2,000` steps (`~1.05B` tokens, `lr 6e-4 → 0`) on high-purity commonsense mix (`Zhihu 40%`, `Edu 30%`, `SkyPile 25%`, stories `5%`), reaching lowest loss **`2.4503`**.
+3. **Post-Training (`dunto_v3_sft/`):**
+   - Distilled **`29,962`** curated Chinese conversations (`26,465` single-turn + `3,497` multi-turn correction/follow-up dialogs) from **`Qwen/Qwen3.5-9B`** via `vLLM` (Colab A100, `~2,800 tok/s`, `<think>` stripped, **5% opener-frequency cap** reducing `"哎呀"` from dominant filler to `0.8%`).
+   - Fine-tuned for 3 epochs on TPU `v5e-1` with **FP32 master weights + `autocast(bf16)`** and full multi-turn assistant-only loss masking (`seq_len=384`, loss **`1.62–1.88`**).
 
-## Sample Outputs (`step_4500.pt`, ~2.36B tokens)
+## Checkpoints in This Repo
 
-| Prompt | Base Continuation |
-| :--- | :--- |
-| `深度学习其实并没有想象中那么难，只要` | `不懈努力,你真的会去获取成功吗? "在人工智能方面 我的看法是,我们的发展需要重视人的素质和能力的培养."` |
-| `刘慈欣是` | `新疆大学的"小老师",在2017年上半年获得国家励志奖学金.` |
+| Path | Stage | Description |
+| :--- | :--- | :--- |
+| **`dunto_v3_sft/latest.pt`** | **SFT v3 (Latest)** | 20B + WSD anneal + 30k `Qwen3.5-9B` multi-turn distillation |
+| `dunto_v3_sft/eval_probe.txt` | Eval v3 | Fixed 20-probe Chinese multi-turn evaluation log |
+| `anneal_20b/latest.pt` | WSD Decay (20B) | Annealed 20B base checkpoint (`+tokenizer.json`) |
+| `latest.pt` | Stable (20B) | Final 20B stable-phase base checkpoint (`step 38,000`) |
+| `step_18000/` – `step_36000/` | Milestones | Pure FP32 model weight snapshots (`432 MB` each) |
+| `step_5000/` – `step_15000/` | Milestones (L4) | Early 8B `edu`-only snapshots (incl. AdamW optimizer) |
+| `dunto_v2_sft/epoch_3.pt` | SFT v2 | 8B + 15k `Qwen2.5-7B` distillation |
+| `dunto_v1_chat/` | Chat v1 | 8B + SFT + On-policy SimPO |
+| `data/sft_dunto_v3_30k.jsonl` | Dataset | 29,962 curated single- & multi-turn distilled dialogs |
+| `data/sft_dunto_distill.jsonl` | Dataset | 14,959 v2 distilled pairs |
 
-*(Grammar and entity-intro patterns are already emerging; factual accuracy and chat style will be addressed in upcoming dialogue annealing, SFT, and on-policy SimPO stages.)*
+## Key Engineering Notes
 
-## Files
-
-- `latest.pt` — PyTorch checkpoint (`model`, `optimizer`, `step`, `model_config`)
-- `tokenizer.json` — Custom 16,384-token BPE tokenizer
-- `config.py` — Architecture and training configuration
-
-## Next Steps
-
-1. Finish 12B `edu.bin` pretraining run
-2. Dialogue annealing (WSD decay phase)
-3. Multi-turn SFT (assistant-only loss masking)
-4. On-policy SimPO to reduce repetition and stiff/encyclopedic tone
-
-## License
-
-MIT
+- **PyTorch/XLA Precision Pitfall:** Never set `XLA_USE_BF16=1` during low-LR SFT (`<= 5e-5`) — it casts FP32 master weights & AdamW states to BF16 and rounds small updates to zero. Use FP32 master weights + `torch.autocast("xla", dtype=torch.bfloat16)`.
+- **TPU Pallas FlashAttention:** Pin `jax==0.4.33` to match `torch_xla 2.5.1` `libtpu`, pass explicit `sm_scale = 1/sqrt(head_dim)`, and pad `head_dim=64 -> 128` (`65k -> 97k tok/s` on `v5e-1`).

@@ -9,12 +9,13 @@ Minimal PyTorch & PyTorch/XLA codebase for training, aligning, and running **100
 ## Highlights / 核心亮点
 
 - **Model (`model.py`)**: 100.7M Decoder-only Transformer (`d_model=768`, `ffn_hidden=2048` SwiGLU, `n_layers=14`, GQA `12:4`, RoPE, RMSNorm, Weight Tying, `max_seq_len=1024`, custom `16,384` Chinese BPE vocab).
-- **TPU v5e Turbo (`~97,000 tok/s`, 2.23× L4 GPU)**: FP32 master weights + FP32 AdamW + `torch.autocast("xla", bfloat16)` + native **TPU Pallas FlashAttention** + threaded `BatchPrefetcher`.
-- **Open-Source TPU Spot Autopilot ([SPOT_AUTOPILOT.md](SPOT_AUTOPILOT.md))**:
-  - `$0/mo` Always-Free `e2-micro` dual-zone off-peak watchdog (`spot_watchdog.sh`: EU ↔ US-West, never double-provisions)
-  - GitHub-driven declarative stage switching (`stage.env` + `startup_tpu.sh` + 15-line `stages/*.sh` templates)
-  - Private Hugging Face `.bin` fast-cache (zero repacking even on cross-zone rebuilds) + async checkpoint uploads + automatic `Stable -> Anneal` chaining
-- **Post-Training**: Persona baked directly into weights (no `system_prompt`), 15k distilled everyday Chinese pairs (`sft_dunto_distill.jsonl`), and reference-free on-policy SimPO.
+- **Completed 20B + Anneal + `dunto v3` Pipeline (2027-01-02)**:
+  - **8B → 20B Commonsense Pretraining** (`Zhihu-KOL + filtered SkyPile + fineweb-edu + stories`, domain-shifted loss **`4.67 → 2.45`**) on Spot Cloud TPU `v5e-1` at **`~97,000 tok/s` (2.23× L4 GPU)**.
+  - **WSD Decay (`anneal_20b/`)**: `2,000` steps (`~1.05B` tokens), lowest loss **`2.4503`**.
+  - **`dunto_v3_sft/`**: **`29,962`** curated `Qwen3.5-9B` distilled pairs (`26,465` single-turn + `3,497` multi-turn, `<think>` stripped, 5% opener-frequency cap) trained with **FP32 master weights + `autocast(bf16)`** and full multi-turn loss masking.
+- **Open-Source TPU Spot Autopilot ([SPOT_AUTOPILOT.md](SPOT_AUTOPILOT.md) / [tpu-spot-autopilot](https://github.com/tonton-Ni/tpu-spot-autopilot))**:
+  - `$0/mo` Always-Free `e2-micro` dual-zone off-peak watchdog (`europe-west4-b` ↔ `us-west1-c`, in-place restart priority, double-alive breaker, 15-min global billing audit)
+  - GitHub-driven declarative `stage.env` dispatcher with live-verified ~10-min EU → US failover and full `Stable -> Anneal -> SFT -> Eval -> HF Upload` overnight auto-chaining.
 
 ---
 
