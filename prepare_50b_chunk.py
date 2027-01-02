@@ -83,7 +83,7 @@ def iter_skypile(skip_docs: int) -> Iterable[str]:
             yield t
 
 
-def iter_edu_v2(skip_docs: int, min_score: float = 2.0) -> Iterable[str]:
+def iter_edu_v2(skip_docs: int, min_score: float = 0.65) -> Iterable[str]:
     print(f"[50b] streaming opencsg/chinese-fineweb-edu-v2 (skip={skip_docs:,}, min_score={min_score})", flush=True)
     ds = load_dataset("opencsg/chinese-fineweb-edu-v2", split="train", streaming=True)
     if skip_docs > 0:
@@ -173,7 +173,7 @@ def main() -> None:
     parser.add_argument("--source", choices=["skypile", "edu_v2", "edu"], required=True)
     parser.add_argument("--tokenizer", default="checkpoints/tokenizer.json")
     parser.add_argument("--out-dir", default="data")
-    parser.add_argument("--min-score", type=float, default=2.0)
+    parser.add_argument("--min-score", type=float, default=0.65)
     args = parser.parse_args()
 
     tok = Tokenizer.from_file(args.tokenizer)
