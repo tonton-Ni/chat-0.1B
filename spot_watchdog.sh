@@ -20,7 +20,7 @@ ACCEL_TYPE="${ACCEL_TYPE:-v5litepod-1}"
 RUNTIME_VER="${RUNTIME_VER:-v2-alpha-tpuv5-lite}"
 CHECK_INTERVAL="${CHECK_INTERVAL:-60}"
 LOG_FILE="${LOG_FILE:-$HOME/spot_watchdog.log}"
-STARTUP_URL="${STARTUP_URL:-https://raw.githubusercontent.com/tonton-Ni/chat-0.1B/main/startup_tpu.sh}"
+STARTUP_URL="${STARTUP_URL:-https://raw.githubusercontent.com/tonton-Ni/dunto-zh-scaling/main/startup_tpu.sh}"
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"
