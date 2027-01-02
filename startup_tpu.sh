@@ -16,7 +16,7 @@ fi
 
 # 1. 拉取最新代码与 stage.env
 if [ ! -d "$HOME/chat-0.1B/.git" ]; then
-  git clone https://github.com/tonton-Ni/chat-0.1B.git "$HOME/chat-0.1B"
+  git clone https://github.com/tonton-Ni/dunto-zh-scaling.git "$HOME/chat-0.1B"
 else
   git -C "$HOME/chat-0.1B" fetch origin main || true
   git -C "$HOME/chat-0.1B" reset --hard origin/main || true
@@ -37,7 +37,7 @@ pip3 install -q numpy tokenizers datasets huggingface_hub
 
 # 3. 确保词表就绪
 if [ ! -s "checkpoints/tokenizer.json" ]; then
-  curl -sSL "https://huggingface.co/stanton-Ni/chat-0.1B-base/resolve/main/tokenizer.json" -o "checkpoints/tokenizer.json"
+  curl -sSL "https://huggingface.co/stanton-Ni/dunto-zh-scaling/resolve/main/tokenizer.json" -o "checkpoints/tokenizer.json"
 fi
 
 # 4. 读取声明式配置 stage.env 并分发对应阶段

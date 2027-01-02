@@ -19,7 +19,7 @@ tags:
 
 A pure Chinese sub-1B scaling workspace trained from scratch in pure PyTorch / PyTorch-XLA — zero customer-service tone, natural short Chinese replies, **no `system_prompt`** (persona baked directly into weights).
 
-- **Codebase (MIT):** [github.com/tonton-Ni/chat-0.1B](https://github.com/tonton-Ni/chat-0.1B)
+- **Codebase (MIT):** [github.com/tonton-Ni/dunto-zh-scaling](https://github.com/tonton-Ni/dunto-zh-scaling)
 - **Spot TPU Autopilot (MITNC-1.0):** [github.com/tonton-Ni/tpu-spot-autopilot](https://github.com/tonton-Ni/tpu-spot-autopilot)
 
 ## Scaling Matrix Status

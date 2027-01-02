@@ -75,7 +75,7 @@ See **[docs/SPOT_AUTOPILOT.md](docs/SPOT_AUTOPILOT.md)** for full Spot TPU autom
 
 ## Checkpoints / 开源权重
 
-- Hugging Face: [`stanton-Ni/chat-0.1B-base`](https://huggingface.co/stanton-Ni/chat-0.1B-base) *(upcoming umbrella rename: `stanton-Ni/dunto-zh-scaling`)*
+- Hugging Face: [`stanton-Ni/dunto-zh-scaling`](https://huggingface.co/stanton-Ni/dunto-zh-scaling)
 
 ## License
 
