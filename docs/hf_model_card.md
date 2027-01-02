@@ -52,15 +52,15 @@ A pure Chinese sub-1B scaling workspace trained from scratch in pure PyTorch / P
 
 | Path | Stage | Description |
 | :--- | :--- | :--- |
-| **`dunto_v3_1_simpo/latest.pt`** | **SimPO v3.1 (Latest)** | v3 + negative-preference patch eliminating TinyStories greeting leaks |
-| `dunto_v3_sft/latest.pt` | SFT v3 | 20B + WSD anneal + 30k `Qwen3.5-9B` multi-turn distillation |
-| `dunto_v3_sft/eval_probe.txt` | Eval v3 | Fixed 20-probe Chinese multi-turn evaluation log |
-| `anneal_20b/latest.pt` | WSD Decay (20B) | Annealed 20B base checkpoint (`+tokenizer.json`) |
-| `latest.pt` | Stable (20B) | Final 20B stable-phase base checkpoint (`step 38,000`) |
-| `step_18000/` – `step_36000/` | Milestones | Pure FP32 model weight snapshots (`432 MB` each) |
-| `step_5000/` – `step_15000/` | Milestones (L4) | Early 8B `edu`-only snapshots (incl. AdamW optimizer) |
-| `dunto_v2_sft/epoch_3.pt` | SFT v2 | 8B + 15k `Qwen2.5-7B` distillation |
-| `dunto_v1_chat/` | Chat v1 | 8B + SFT + On-policy SimPO |
+| **`0.1B/dunto_v3_1_simpo/latest.pt`** | **SimPO v3.1 (Latest)** | v3 + negative-preference patch eliminating TinyStories greeting leaks |
+| `0.1B/dunto_v3_sft/latest.pt` | SFT v3 | 20B + WSD anneal + 30k `Qwen3.5-9B` multi-turn distillation |
+| `0.1B/dunto_v3_sft/eval_probe.txt` | Eval v3 | Fixed 20-probe Chinese multi-turn evaluation log |
+| `0.1B/anneal_20b/latest.pt` | WSD Decay (20B) | Annealed 20B base checkpoint (`+tokenizer.json`) |
+| `0.1B/latest.pt` | Stable (20B) | Final 20B stable-phase base checkpoint (`step 38,000`) |
+| `0.1B/step_18000/` – `0.1B/step_36000/` | Milestones | Pure FP32 model weight snapshots (`432 MB` each) |
+| `0.1B/step_5000/` – `0.1B/step_15000/` | Milestones (L4) | Early 8B `edu`-only snapshots (incl. AdamW optimizer) |
+| `0.1B/dunto_v2_sft/epoch_3.pt` | SFT v2 | 8B + 15k `Qwen2.5-7B` distillation |
+| `0.1B/dunto_v1_chat/` | Chat v1 | 8B + SFT + On-policy SimPO |
 | `data/sft_dunto_v3_30k.jsonl` | Dataset | 29,962 curated single- & multi-turn distilled dialogs |
 | `data/sft_dunto_distill.jsonl` | Dataset | 14,959 v2 distilled pairs |
 
