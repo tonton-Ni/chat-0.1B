@@ -31,14 +31,25 @@ for C in 1 2 3; do
     rm -f "data/c${PREV}_skypile.bin" "data/c${PREV}_edu_v2.bin" "data/c${PREV}_edu.bin"
   fi
 
-  echo "[stage:pretrain_50b] === Packing Chunk ${C}/3 (10B fresh tokens: 45% SkyPile / 35% Edu-v2 / 20% Edu) ==="
-  python3 -u prepare_50b_chunk.py --chunk "$C" --source skypile > "pack_c${C}_skypile.log" 2>&1 &
-  P1=$!
-  python3 -u prepare_50b_chunk.py --chunk "$C" --source edu_v2  > "pack_c${C}_edu_v2.log"  2>&1 &
-  P2=$!
-  python3 -u prepare_50b_chunk.py --chunk "$C" --source edu     > "pack_c${C}_edu.log"     2>&1 &
-  P3=$!
-  wait "$P1" "$P2" "$P3"
+  echo "[stage:pretrain_50b] === Ensuring Chunk ${C}/3 (10B fresh tokens: 45% SkyPile / 35% Edu-v2 / 20% Edu) ==="
+  ensure_hf_file "$HF_DATA_REPO" "c${C}_skypile.bin" "data/c${C}_skypile.bin" dataset 8000000000 &
+  ensure_hf_file "$HF_DATA_REPO" "c${C}_edu_v2.bin"  "data/c${C}_edu_v2.bin"  dataset 6000000000 &
+  ensure_hf_file "$HF_DATA_REPO" "c${C}_edu.bin"     "data/c${C}_edu.bin"     dataset 3500000000 &
+  wait || true
+
+  pids=()
+  [ -s "data/c${C}_skypile.bin" ] || { python3 -u prepare_50b_chunk.py --chunk "$C" --source skypile > "pack_c${C}_skypile.log" 2>&1 & pids+=($!); }
+  [ -s "data/c${C}_edu_v2.bin" ]  || { python3 -u prepare_50b_chunk.py --chunk "$C" --source edu_v2  > "pack_c${C}_edu_v2.log"  2>&1 & pids+=($!); }
+  [ -s "data/c${C}_edu.bin" ]     || { python3 -u prepare_50b_chunk.py --chunk "$C" --source edu     > "pack_c${C}_edu.log"     2>&1 & pids+=($!); }
+  for p in "${pids[@]:-}"; do
+    [ -n "$p" ] && wait "$p"
+  done
+
+  echo "[stage:pretrain_50b] Uploading Chunk ${C}/3 bins to HF dataset ${HF_DATA_REPO} (for fast cross-zone failover) ..."
+  upload_hf_file "data/c${C}_skypile.bin" "c${C}_skypile.bin" "$HF_DATA_REPO" dataset &
+  upload_hf_file "data/c${C}_edu_v2.bin"  "c${C}_edu_v2.bin"  "$HF_DATA_REPO" dataset &
+  upload_hf_file "data/c${C}_edu.bin"     "c${C}_edu.bin"     "$HF_DATA_REPO" dataset &
+  wait || echo "[warn] one or more HF bin uploads failed; continuing training"
 
   MIX="data/c${C}_skypile.bin:0.45,data/c${C}_edu_v2.bin:0.35,data/c${C}_edu.bin:0.20"
   echo "[stage:pretrain_50b] === Training Chunk ${C}/3 -> step ${TARGET_STEPS} | mix=${MIX} ==="
